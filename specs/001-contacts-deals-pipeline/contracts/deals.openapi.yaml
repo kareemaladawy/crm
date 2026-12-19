@@ -1,0 +1,219 @@
+openapi: 3.0.3
+info:
+  title: Deals API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 2 (Manage Deals). All endpoints are scoped to the
+    authenticated user's organization (FR-014, FR-015).
+servers:
+  - url: /api/v1
+paths:
+  /deals:
+    get:
+      summary: List deals (optionally filtered by outcome or stage)
+      parameters:
+        - name: outcome
+          in: query
+          schema: { type: string, enum: [open, won, lost] }
+        - name: stage_id
+          in: query
+          schema: { type: integer }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200":
+          description: Paginated deal list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Deal" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+    post:
+      summary: Create a deal (FR-005)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DealInput" }
+      responses:
+        "201":
+          description: Deal created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deal" }
+        "422":
+          description: >
+            Validation failed, including "at least one contact_id required" (FR-005).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+  /deals/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get a single deal, including stage history
+      responses:
+        "200":
+          description: Deal detail with stage_transitions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DealDetail" }
+        "404": { description: Not found or belongs to another organization }
+    patch:
+      summary: Edit deal fields (value, close date, contacts) (FR-006)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DealInput" }
+      responses:
+        "200":
+          description: Updated deal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deal" }
+        "404": { description: Not found or belongs to another organization }
+        "422":
+          description: Validation failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+    delete:
+      summary: Delete a deal (FR-006)
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found or belongs to another organization }
+  /deals/{id}/outcome:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Mark a deal Won or Lost, or reopen it (FR-007; spec.md Edge Cases)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome: { type: string, enum: [open, won, lost] }
+                confirm_reopen:
+                  type: boolean
+                  default: false
+                  description: >
+                    Required true when transitioning from won/lost back to open,
+                    since this reverses a closed outcome.
+              required: [outcome]
+      responses:
+        "200":
+          description: Updated deal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deal" }
+        "404": { description: Not found or belongs to another organization }
+        "422": { description: Reopen attempted without confirm_reopen=true }
+  /deals/{id}/stage:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Move a deal to a different pipeline stage (FR-010)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stage_id: { type: integer }
+              required: [stage_id]
+      responses:
+        "200":
+          description: >
+            Updated deal; a Stage Transition record is written recording
+            acting user and timestamp (FR-010).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deal" }
+        "404":
+          description: >
+            Deal not found/not in organization, or target stage does not belong
+            to the deal's pipeline.
+components:
+  schemas:
+    Deal:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        value: { type: number, format: decimal }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        expected_close_date: { type: string, format: date }
+        pipeline_id: { type: integer }
+        stage_id: { type: integer }
+        outcome: { type: string, enum: [open, won, lost] }
+        owner_id: { type: integer }
+        contact_ids:
+          type: array
+          items: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, name, value, currency, expected_close_date, pipeline_id, stage_id, outcome, owner_id, contact_ids]
+    DealDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Deal" }
+        - type: object
+          properties:
+            stage_transitions:
+              type: array
+              items: { $ref: "#/components/schemas/StageTransition" }
+    StageTransition:
+      type: object
+      properties:
+        id: { type: integer }
+        from_stage_id: { type: integer, nullable: true }
+        to_stage_id: { type: integer }
+        acting_user_id: { type: integer }
+        transitioned_at: { type: string, format: date-time }
+    DealInput:
+      type: object
+      properties:
+        name: { type: string }
+        value: { type: number, format: decimal, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        expected_close_date: { type: string, format: date }
+        pipeline_id: { type: integer }
+        stage_id: { type: integer }
+        owner_id: { type: integer }
+        contact_ids:
+          type: array
+          items: { type: integer }
+          minItems: 1
+      required: [name, value, currency, expected_close_date, pipeline_id, stage_id, contact_ids]
+    PageMeta:
+      type: object
+      properties:
+        current_page: { type: integer }
+        total: { type: integer }
+        per_page: { type: integer }
+    ValidationError:
+      type: object
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }

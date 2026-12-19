@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: Follow-Up Tasks API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 1 (Automated Follow-Up Reminders). Scoped to the
+    authenticated user's organization. The system never sends a message on its
+    own (FR-005) — every state change to `sent`/`edited_and_sent` originates
+    from one of these endpoints being called by a human.
+servers:
+  - url: /api/v1
+paths:
+  /follow-up-tasks:
+    get:
+      summary: List follow-up tasks owned by the current user (or all, for admins)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, sent, edited_and_sent, snoozed, dismissed, cancelled] }
+      responses:
+        "200":
+          description: Follow-up task list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FollowUpTask" }
+  /follow-up-tasks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get a single follow-up task, including its drafted message
+      responses:
+        "200":
+          description: Follow-up task detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FollowUpTask" }
+        "404": { description: Not found or belongs to another organization }
+  /follow-up-tasks/{id}/send:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Send the follow-up, as drafted or edited (FR-005)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                final_message:
+                  type: string
+                  description: Omit to send the draft as-is; provide to send an edited version.
+      responses:
+        "200":
+          description: Task marked sent or edited_and_sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FollowUpTask" }
+        "404": { description: Not found or belongs to another organization }
+        "409": { description: Task is not in a sendable state (already sent/cancelled/dismissed) }
+  /follow-up-tasks/{id}/snooze:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Snooze the follow-up task to resurface later
+      responses:
+        "200":
+          description: Task marked snoozed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FollowUpTask" }
+        "404": { description: Not found or belongs to another organization }
+  /follow-up-tasks/{id}/dismiss:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Dismiss the follow-up task without sending anything
+      responses:
+        "200":
+          description: Task marked dismissed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FollowUpTask" }
+        "404": { description: Not found or belongs to another organization }
+components:
+  schemas:
+    FollowUpTask:
+      type: object
+      properties:
+        id: { type: integer }
+        deal_id: { type: integer }
+        trigger_reason: { type: string }
+        drafted_message: { type: string }
+        final_message: { type: string, nullable: true }
+        status:
+          type: string
+          enum: [pending, sent, edited_and_sent, snoozed, dismissed, cancelled]
+        owner_id: { type: integer }
+        reviewed_by_id: { type: integer, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, deal_id, trigger_reason, drafted_message, status, owner_id]

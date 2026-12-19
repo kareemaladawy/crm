@@ -1,0 +1,158 @@
+openapi: 3.0.3
+info:
+  title: Support Q&A API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 3 (AI-Assisted Support Question Answering). Scoped
+    to the authenticated user's organization. No endpoint here ever sends a
+    message to a customer directly — `final_answer` is produced only via the
+    review endpoint, and delivering it to the customer is a separate, existing
+    support channel outside this contract (research.md / spec.md Assumptions).
+servers:
+  - url: /api/v1
+paths:
+  /knowledge-base-articles:
+    get:
+      summary: List knowledge base articles
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [draft, approved, archived] }
+      responses:
+        "200":
+          description: Article list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/KnowledgeBaseArticle" }
+    post:
+      summary: Create a draft knowledge base article (FR-010)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "201":
+          description: Draft article created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnowledgeBaseArticle" }
+  /knowledge-base-articles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Edit an article; regenerates its embedding if it is approved (FR-014)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "200":
+          description: Updated article
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnowledgeBaseArticle" }
+        "404": { description: Not found or belongs to another organization }
+  /knowledge-base-articles/{id}/approve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Approve a draft article, making it eligible to match support questions
+      responses:
+        "200":
+          description: Article approved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnowledgeBaseArticle" }
+        "404": { description: Not found or belongs to another organization }
+  /support-questions:
+    post:
+      summary: Submit a question for a drafted answer (FR-011)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                question_text: { type: string }
+              required: [question_text]
+      responses:
+        "201":
+          description: >
+            Created, with either a drafted_answer + matched_article_id, or
+            review_status=no_match if no confident match was found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupportQuestion" }
+  /support-questions/{id}/review:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      summary: Approve, edit, or reject a drafted answer (FR-012) — the only way final_answer is ever set
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision: { type: string, enum: [approve, edit, reject] }
+                final_answer:
+                  type: string
+                  description: Required when decision is "edit"; ignored otherwise.
+              required: [decision]
+      responses:
+        "200":
+          description: Reviewed support question
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupportQuestion" }
+        "404": { description: Not found or belongs to another organization }
+        "422": { description: decision=edit submitted without final_answer }
+components:
+  schemas:
+    KnowledgeBaseArticle:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [draft, approved, archived] }
+        author_id: { type: integer }
+        approved_by_id: { type: integer, nullable: true }
+        updated_at: { type: string, format: date-time }
+      required: [id, title, body, status, author_id]
+    ArticleInput:
+      type: object
+      properties:
+        title: { type: string }
+        body: { type: string }
+      required: [title, body]
+    SupportQuestion:
+      type: object
+      properties:
+        id: { type: integer }
+        question_text: { type: string }
+        matched_article_id: { type: integer, nullable: true }
+        match_confidence: { type: number, nullable: true }
+        drafted_answer: { type: string, nullable: true }
+        review_status:
+          type: string
+          enum: [pending, approved, edited, rejected, no_match]
+        reviewed_by_id: { type: integer, nullable: true }
+        final_answer: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+      required: [id, question_text, review_status]

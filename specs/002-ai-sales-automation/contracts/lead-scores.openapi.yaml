@@ -1,0 +1,70 @@
+openapi: 3.0.3
+info:
+  title: Lead Scores API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 2 (Automated Lead Scoring). Scoped to the
+    authenticated user's organization.
+servers:
+  - url: /api/v1
+paths:
+  /contacts/{contactId}/score:
+    parameters:
+      - name: contactId
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get the current lead score for a contact (FR-006, FR-008)
+      responses:
+        "200":
+          description: Lead score
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadScore" }
+        "404": { description: Not found or belongs to another organization }
+  /deals/{dealId}/score:
+    parameters:
+      - name: dealId
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get the current lead score for a deal (FR-006, FR-008)
+      responses:
+        "200":
+          description: Lead score
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeadScore" }
+        "404": { description: Not found or belongs to another organization }
+  /deals:
+    get:
+      summary: >
+        List deals, extending the deals.openapi.yaml contract from
+        001-contacts-deals-pipeline with score-based sort/filter (FR-009).
+      parameters:
+        - name: sort
+          in: query
+          schema: { type: string, enum: [score_desc, score_asc] }
+        - name: min_score
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 100 }
+      responses:
+        "200":
+          description: Deal list, each including its current score
+components:
+  schemas:
+    LeadScore:
+      type: object
+      properties:
+        scoreable_type: { type: string, enum: [Contact, Deal] }
+        scoreable_id: { type: integer }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        is_provisional: { type: boolean }
+        factors:
+          type: object
+          additionalProperties: { type: integer }
+          description: Factor name to contribution amount; sums to `score`.
+        calculated_at: { type: string, format: date-time }
+      required: [scoreable_type, scoreable_id, score, is_provisional, factors, calculated_at]

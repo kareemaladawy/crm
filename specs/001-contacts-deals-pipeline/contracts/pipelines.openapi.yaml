@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: Pipelines API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 3 (Visualize & Manage the Sales Pipeline). All endpoints
+    are scoped to the authenticated user's organization (FR-014, FR-015).
+servers:
+  - url: /api/v1
+paths:
+  /pipelines/{id}/board:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: >
+        Get all open deals grouped by stage, with per-stage count and combined
+        value (FR-011, SC-003).
+      responses:
+        "200":
+          description: Pipeline board view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PipelineBoard" }
+        "404": { description: Not found or belongs to another organization }
+  /pipelines:
+    get:
+      summary: List pipelines belonging to the organization
+      responses:
+        "200":
+          description: Pipeline list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Pipeline" }
+components:
+  schemas:
+    Pipeline:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        stages:
+          type: array
+          items: { $ref: "#/components/schemas/Stage" }
+    Stage:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        sort_order: { type: integer }
+    PipelineBoard:
+      type: object
+      properties:
+        pipeline_id: { type: integer }
+        stages:
+          type: array
+          description: >
+            Every stage is present even if it currently has zero deals
+            (spec.md Edge Cases).
+          items:
+            type: object
+            properties:
+              stage: { $ref: "#/components/schemas/Stage" }
+              deal_count: { type: integer }
+              total_value: { type: number, format: decimal }
+              deals:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+                    value: { type: number, format: decimal }
+                    currency: { type: string }
+                    owner_id: { type: integer }

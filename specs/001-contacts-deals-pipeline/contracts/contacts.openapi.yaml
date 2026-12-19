@@ -1,0 +1,166 @@
+openapi: 3.0.3
+info:
+  title: Contacts API
+  version: "1.0.0"
+  description: >
+    Contract for User Story 1 (Manage Contacts). All endpoints are scoped to the
+    authenticated user's organization (FR-014, FR-015) via Sanctum SPA session auth;
+    no organization_id parameter is accepted from the client.
+servers:
+  - url: /api/v1
+paths:
+  /contacts:
+    get:
+      summary: List and search contacts (FR-002, FR-003)
+      parameters:
+        - name: q
+          in: query
+          description: Free-text search across name, company, email
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200":
+          description: Paginated contact list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Contact" }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+    post:
+      summary: Create a contact (FR-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "201":
+          description: Contact created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "409":
+          description: >
+            A contact with this email already exists in the organization (FR-004).
+            Client MUST re-submit with a confirmation flag to proceed anyway.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DuplicateWarning" }
+        "422":
+          description: Validation failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+  /contacts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      summary: Get a single contact
+      responses:
+        "200":
+          description: Contact detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "404":
+          description: >
+            Not found — either the id does not exist, or it belongs to another
+            organization (FR-014: cross-tenant access is indistinguishable from not found).
+    patch:
+      summary: Edit a contact (FR-002)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactInput" }
+      responses:
+        "200":
+          description: Updated contact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Contact" }
+        "404": { description: Not found or belongs to another organization }
+        "422":
+          description: Validation failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidationError" }
+    delete:
+      summary: Delete a contact (FR-002)
+      responses:
+        "204": { description: Deleted }
+        "404": { description: Not found or belongs to another organization }
+        "409":
+          description: >
+            Blocked — contact has one or more open (not Won/Lost) deals (FR-008).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BlockedDeletion" }
+components:
+  schemas:
+    Contact:
+      type: object
+      properties:
+        id: { type: integer }
+        full_name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        company_name: { type: string }
+        job_title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        owner_id: { type: integer }
+        open_deal_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, full_name, email, phone, company_name, owner_id]
+    ContactInput:
+      type: object
+      properties:
+        full_name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        company_name: { type: string }
+        job_title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        owner_id: { type: integer }
+        confirm_duplicate:
+          type: boolean
+          default: false
+          description: Set true to proceed after receiving a 409 DuplicateWarning.
+      required: [full_name, email, phone, company_name]
+    DuplicateWarning:
+      type: object
+      properties:
+        message: { type: string }
+        existing_contact_id: { type: integer }
+    BlockedDeletion:
+      type: object
+      properties:
+        message: { type: string }
+        open_deal_ids:
+          type: array
+          items: { type: integer }
+    PageMeta:
+      type: object
+      properties:
+        current_page: { type: integer }
+        total: { type: integer }
+        per_page: { type: integer }
+    ValidationError:
+      type: object
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
